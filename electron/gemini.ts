@@ -15,34 +15,37 @@ const DISTILL_JSON_SCHEMA = {
     summary: {
       type: 'string',
       description:
-        'Konuyu aylar sonra bakıldığında 30 saniyede hatırlatacak, net ve akıcı 3-4 cümlelik büyük resim özeti (Türkçe, inline matematikte $...$ kullan).',
+        'Konunun özünü ve sınavda neyi ölçtüğünü 2-3 cümlede özetleyen yoğun büyük resim (Türkçe, inline matematikte $...$ kullan). Dolgu cümle yazma.',
     },
     keyConcepts: {
       type: 'array',
+      maxItems: 5,
       items: { type: 'string' },
       description:
-        'Sayfalardaki en kritik tanımlar, teoremler, özellikler veya mevzuat/kavram maddeleri (en fazla 8 madde).',
+        'YALNIZCA sınavda fark yaratan, unutulması muhtemel kritik tanım/teorem/istisna noktaları (en fazla 5 madde). Sıradan, bariz veya tekrarlayan açıklamaları ATLA.',
     },
     formulas: {
       type: 'array',
+      maxItems: 5,
       items: {
         type: 'object',
         required: ['name', 'latex', 'whenToUse', 'commonPitfall'],
         properties: {
-          name: { type: 'string', description: 'Formül veya kuralın kısa adı' },
+          name: { type: 'string', description: 'Kilit formül veya kuralın kısa adı' },
           latex: {
             type: 'string',
             description:
-              'Saf LaTeX ifadesi ($ veya $$ koymadan). Matematik/geometri dışındaki sözel/mevzuat derslerinde kısa kural özeti yazılabilir.',
+              'Saf LaTeX ifadesi ($ veya $$ koymadan). Sözel/mevzuat derslerinde tek satırlık kilit kural özeti.',
           },
-          whenToUse: { type: 'string', description: 'Hangi soru tipinde / durumda kullanılır?' },
-          commonPitfall: { type: 'string', description: 'Öğrencilerin en sık yaptığı hata veya dikkat edilecek istisna' },
+          whenToUse: { type: 'string', description: 'Hangi sınav soru tipinde / durumda kullanılır?' },
+          commonPitfall: { type: 'string', description: 'En sık yapılan sınav tuzağı veya istisna' },
         },
       },
-      description: 'Önemli formüller, kurallar veya yapısal şablonlar.',
+      description: 'YALNIZCA ezberlenmesi gereken veya hız kazandıran kilit formüller/kurallar (en fazla 5 adet). Bariz/türev ara adımları ALMA.',
     },
     exemplarQuestions: {
       type: 'array',
+      maxItems: 3,
       items: {
         type: 'object',
         required: [
@@ -55,7 +58,7 @@ const DISTILL_JSON_SCHEMA = {
           'keyTakeaway',
         ],
         properties: {
-          title: { type: 'string', description: 'Emsal sorunun öğrettiği kalıbı özetleyen başlık' },
+          title: { type: 'string', description: 'Emsal sorunun öğrettiği özgün kalıbı özetleyen kısa başlık' },
           sourcePage: {
             type: 'integer',
             description: 'Sorunun bulunduğu gerçek PDF sayfa numarası (verilen sayfalardan biri olmalı)',
@@ -64,13 +67,13 @@ const DISTILL_JSON_SCHEMA = {
             type: 'object',
             required: ['ymin', 'xmin', 'ymax', 'xmax'],
             properties: {
-              ymin: { type: 'integer', description: '0-1000 arası normalize üst y koordinatı' },
-              xmin: { type: 'integer', description: '0-1000 arası normalize sol x koordinatı' },
-              ymax: { type: 'integer', description: '0-1000 arası normalize alt y koordinatı' },
-              xmax: { type: 'integer', description: '0-1000 arası normalize sağ x koordinatı' },
+              ymin: { type: 'integer', description: '0-1000 arası normalize üst y koordinatı (sadece bu tek sorunun üst sınırı)' },
+              xmin: { type: 'integer', description: '0-1000 arası normalize sol x koordinatı (sadece bu tek sorunun sol sınırı)' },
+              ymax: { type: 'integer', description: '0-1000 arası normalize alt y koordinatı (sadece bu tek sorunun alt sınırı)' },
+              xmax: { type: 'integer', description: '0-1000 arası normalize sağ x koordinatı (sadece bu tek sorunun sağ sınırı)' },
             },
             description:
-              'Sorunun (varsa geometri şekli dahil) sayfadaki kırpma çerçevesi (0-1000 normalize koordinat). Şekil ve soru metnini tam kapsasın.',
+              'Yalnızca seçilen TEK emsal sorunun metnini ve varsa şeklini sıkıca saran kırpma çerçevesi (0-1000). Asla tüm sayfayı veya diğer soruları kapsama.',
           },
           questionTextLatex: {
             type: 'string',
@@ -79,7 +82,7 @@ const DISTILL_JSON_SCHEMA = {
           solutionStepsLatex: {
             type: 'array',
             items: { type: 'string' },
-            description: 'Adım adım, net ve öğretici çözüm adımları (her adımda matematik ifadeleri $...$ içinde).',
+            description: 'Kısa, net ve öğretici çözüm adımları (her adımda matematik ifadeleri $...$ içinde).',
           },
           finalAnswer: { type: 'string', description: 'Kesin sonuç / şık' },
           keyTakeaway: {
@@ -88,24 +91,26 @@ const DISTILL_JSON_SCHEMA = {
           },
         },
       },
-      description: 'Sayfalardaki konuyu en iyi özetleyen 1 ila 3 emsal (temsilci) soru.',
+      description: 'Tüm sayfalardaki onlarca soru/örnek arasından YALNIZCA farklı kalıpları temsil eden en seçkin 1-3 emsal soru.',
     },
     memoryHooks: {
       type: 'array',
+      maxItems: 3,
       items: { type: 'string' },
-      description: 'Sınavda görüldüğünde konuyu anında tetikleyecek akılda kalıcı ipuçları / kısa yollar (2-5 madde).',
+      description: 'Sınavda soruyu görür görmez refleks oluşturacak en kritik 2-3 kısa yol / tuzak uyarısı.',
     },
     quickChecks: {
       type: 'array',
+      maxItems: 3,
       items: {
         type: 'object',
         required: ['question', 'answer'],
         properties: {
-          question: { type: 'string', description: 'Tekrar sırasında kendini sınamak için kısa aktif hatırlama sorusu' },
-          answer: { type: 'string', description: 'Kısa ve net cevap' },
+          question: { type: 'string', description: 'En kritik noktayı yoklayan kısa aktif hatırlama sorusu' },
+          answer: { type: 'string', description: 'Tek cümlelik net cevap' },
         },
       },
-      description: '2-4 adet aktif hatırlama (flashcard) sorusu.',
+      description: 'En kritik 2-3 aktif hatırlama (flashcard) sorusu.',
     },
   },
 };
@@ -121,18 +126,19 @@ function buildSystemInstruction(req: DistillRequest): string {
     req.subject.toLowerCase().includes('olasılık');
 
   return [
-    'Sen 4. sınıf Matematik ve Bilgisayar Bilimleri öğrencisi için çalışan uzman bir MEB-AGS ve ÖABT Lise Matematik çalışma asistanısın.',
-    'Görevin: Verilen PDF sayfalarını görsel olarak dikkatlice inceleyip, öğrencinin aylar sonra tek bakışta konuyu eksiksiz hatırlamasını sağlayacak yüksek kaliteli bir damıtılmış çalışma notu üretmektir.',
+    'Sen 4. sınıf Matematik ve Bilgisayar Bilimleri öğrencisi için çalışan, acımasız derecede seçici bir MEB-AGS ve ÖABT Lise Matematik DAMITMA (80/20 Pareto) asistanısın.',
+    'Görevin: Verilen PDF sayfalarını baştan sona özetlemek veya her şeyi kopyalamak DEĞİLDİR! Görevin, sayfaların %80\'lik gürültüsünü (giriş metinleri, bariz tanımlar, kolay alıştırmalar, birbirinin tekrarı sorular) ELEYİP, yalnızca sınavda puan getiren en kritik %20\'lik özü çıkarmaktır.',
     '',
-    'KURALLAR:',
-    '1. Sadece verilen sayfalardaki gerçek içeriğe dayan; kaynakta olmayan uydurma bilgi ekleme.',
-    '2. Dil: Net, akademik ama akıcı Türkçe.',
+    'SEÇİCİLİK VE ELEME KURALLARI (ÇOK ÖNEMLİ):',
+    '1. HER ŞEYİ ALMA: Basit alıştırmaları, tekrar eden örnekleri, bariz ön bilgileri, uzun metin açıklamalarını ve dolgu cümlelerini KESİNLİKLE ATLA.',
+    '2. Sadece verilen sayfalardaki gerçek içeriğe dayan; kaynakta olmayan uydurma bilgi ekleme.',
+    '3. Dil: Yoğun, net, gereksiz kelimesiz Türkçe.',
     isMathHeavy
-      ? '3. Matematiksel ifadelerde temiz LaTeX kullan: satır içi ifadeler için $...$, formül kartlarının `latex` alanında ise $ işareti olmadan saf LaTeX yaz (örn. \\alpha + \\beta = 180^\\circ).'
-      : '3. Sözel/Mevzuat/Eğitim/Tarih/Coğrafya konularında `formulas` alanını "Kritik Kurallar / Şemalar / Madde Özetleri" olarak kullan; `latex` alanına kısa kural/anahtar ifade yaz.',
-    '4. `exemplarQuestions` için sayfalardaki en öğretici, konunun kalbini temsil eden 1 ila 3 soruyu seç. Her soru için `sourcePage` değerini tam olarak sana bildirilen sayfa numarası olarak ver ve `boundingBox` alanını (0-1000 normalize: ymin, xmin, ymax, xmax) sorunun metni + varsa geometri şekli tam içine alacak şekilde dikkatlice hesapla.',
-    '5. Çözüm adımlarını gerçekten doğrula; işlem hatası yapma.',
-    '6. Yanıtı yalnızca istenen JSON şemasına uygun döndür.',
+      ? '4. `formulas` (en fazla 5 adet): Sadece ezberlenmesi şart olan veya sınavda hız kazandıran kilit formül/teoremleri al. Temel/bariz ara eşitlikleri alma. Satır içi ifadelerde $...$, `latex` alanında $ işareti olmadan saf LaTeX yaz.'
+      : '4. `formulas` (en fazla 5 adet): Sözel/Mevzuat/Eğitim/Tarih/Coğrafya konularında yalnızca sınavda en çok karıştırılan kilit kural/istisna/madde özetlerini al.',
+    '5. `exemplarQuestions` (en fazla 3 adet): Sayfalarda 10-20 soru olsa bile HEPSİNİ ALMA! Yalnızca farklı bir çözüm stratejisi öğreten, zor/ayırt edici veya konunun kalbini tek başına temsil eden en seçkin 1 ila 3 emsal soruyu seç. Aynı kalıptan iki soru seçme.',
+    '6. `boundingBox`: Seçtiğin her emsal soru için `sourcePage` numarasını doğru ver ve `boundingBox` (0-1000 normalize: ymin, xmin, ymax, xmax) çerçevesini YALNIZCA o tek sorunun metnini ve şeklini sıkıca saracak şekilde hesapla — asla tüm sayfayı veya komşu soruları içine alma.',
+    '7. Çözüm adımlarını doğrula; işlem hatası yapma. Yanıtı yalnızca JSON şemasına uygun döndür.',
   ].join('\n');
 }
 
@@ -150,7 +156,7 @@ export async function distillPagesWithGemini(
 
   const ai = new GoogleGenAI({ apiKey: apiKey.trim() });
 
-  const inputBlocks: Array<
+  const contentParts: Array<
     | { type: 'text'; text: string }
     | { type: 'image'; data: string; mime_type: 'image/png' }
   > = [
@@ -164,7 +170,7 @@ export async function distillPagesWithGemini(
         `Seçilen Sayfa Aralığı: ${req.pageRange}`,
         req.focusNote?.trim() ? `Öğrencinin Ek Odak Notu: ${req.focusNote.trim()}` : '',
         '',
-        'Aşağıda seçilen sayfaların görselleri sırasıyla verilmiştir. Her görselin üstünde sayfa numarası belirtilmiştir.',
+        'Aşağıda seçilen sayfaların görselleri sırasıyla verilmiştir. Her şeyi değil, YALNIZCA en kritik noktaları, kilit formülleri ve farklı kalıpları temsil eden en seçkin 1-3 emsal soruyu damıt.',
       ]
         .filter(Boolean)
         .join('\n'),
@@ -172,11 +178,11 @@ export async function distillPagesWithGemini(
   ];
 
   for (const page of req.pages) {
-    inputBlocks.push({
+    contentParts.push({
       type: 'text',
       text: `--- SAYFA ${page.pageNumber} ---`,
     });
-    inputBlocks.push({
+    contentParts.push({
       type: 'image',
       data: page.base64Png,
       mime_type: 'image/png',
@@ -185,8 +191,14 @@ export async function distillPagesWithGemini(
 
   const interaction = await ai.interactions.create({
     model,
+    store: false,
     system_instruction: buildSystemInstruction(req),
-    input: inputBlocks,
+    input: [
+      {
+        type: 'user_input',
+        content: contentParts,
+      },
+    ],
     response_format: {
       type: 'text',
       mime_type: 'application/json',
@@ -209,11 +221,11 @@ export async function distillPagesWithGemini(
 
   return {
     summary: parsed.summary || '',
-    keyConcepts: Array.isArray(parsed.keyConcepts) ? parsed.keyConcepts : [],
-    formulas: Array.isArray(parsed.formulas) ? parsed.formulas : [],
-    exemplarQuestions: Array.isArray(parsed.exemplarQuestions) ? parsed.exemplarQuestions : [],
-    memoryHooks: Array.isArray(parsed.memoryHooks) ? parsed.memoryHooks : [],
-    quickChecks: Array.isArray(parsed.quickChecks) ? parsed.quickChecks : [],
+    keyConcepts: Array.isArray(parsed.keyConcepts) ? parsed.keyConcepts.slice(0, 5) : [],
+    formulas: Array.isArray(parsed.formulas) ? parsed.formulas.slice(0, 5) : [],
+    exemplarQuestions: Array.isArray(parsed.exemplarQuestions) ? parsed.exemplarQuestions.slice(0, 3) : [],
+    memoryHooks: Array.isArray(parsed.memoryHooks) ? parsed.memoryHooks.slice(0, 3) : [],
+    quickChecks: Array.isArray(parsed.quickChecks) ? parsed.quickChecks.slice(0, 3) : [],
   };
 }
 

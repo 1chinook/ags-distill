@@ -41,6 +41,16 @@ function createWindow() {
   }
 }
 
+function resolveWindowsShortcut(lnkPath: string): string | null {
+  if (process.platform !== 'win32') return null;
+  try {
+    const details = shell.readShortcutLink(lnkPath);
+    return details?.target || null;
+  } catch {
+    return null;
+  }
+}
+
 function registerIpcHandlers() {
   ipcMain.handle('config:get', () => store.getConfig());
 
@@ -52,7 +62,10 @@ function registerIpcHandlers() {
 
   ipcMain.handle('archive:scan', () => {
     const cfg = store.getConfig();
-    return scanPdfArchive(cfg.archiveDir);
+    return scanPdfArchive(cfg.archiveDir, {
+      extraDirs: cfg.vaultDir ? [cfg.vaultDir] : [],
+      resolveShortcut: resolveWindowsShortcut,
+    });
   });
 
   ipcMain.handle('dialog:pickPdf', async () => {
@@ -78,13 +91,18 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle('pdf:readBytes', (_ev, fullPath: string) => {
-    if (!fullPath || !fullPath.toLowerCase().endsWith('.pdf')) {
+    let resolved = fullPath;
+    if (resolved && resolved.toLowerCase().endsWith('.lnk')) {
+      const target = resolveWindowsShortcut(resolved);
+      if (target) resolved = target;
+    }
+    if (!resolved || !resolved.toLowerCase().endsWith('.pdf')) {
       throw new Error('Geçersiz PDF dosya yolu.');
     }
-    if (!fs.existsSync(fullPath)) {
-      throw new Error(`PDF dosyası bulunamadı: ${fullPath}`);
+    if (!fs.existsSync(resolved)) {
+      throw new Error(`PDF dosyası bulunamadı: ${resolved}`);
     }
-    const buf = fs.readFileSync(fullPath);
+    const buf = fs.readFileSync(resolved);
     return new Uint8Array(buf);
   });
 

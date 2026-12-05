@@ -150,15 +150,71 @@ function inferCategory(relativePath: string): ExamTrack {
   return 'AGS';
 }
 
-export function scanPdfArchive(archiveDir: string): PdfSourceItem[] {
-  if (!archiveDir || !fs.existsSync(archiveDir)) {
-    return [];
+export interface ScanArchiveOptions {
+  extraDirs?: string[];
+  resolveShortcut?: (lnkPath: string) => string | null;
+}
+
+export function scanPdfArchive(
+  archiveDir: string,
+  options: ScanArchiveOptions = {}
+): PdfSourceItem[] {
+  const roots: { dir: string; prefix: string }[] = [];
+  if (archiveDir && fs.existsSync(archiveDir)) {
+    roots.push({ dir: path.resolve(archiveDir), prefix: '' });
   }
 
-  const results: PdfSourceItem[] = [];
+  for (const extra of options.extraDirs || []) {
+    if (!extra || !fs.existsSync(extra)) continue;
+    const resolved = path.resolve(extra);
+    if (roots.some((r) => r.dir.toLowerCase() === resolved.toLowerCase())) continue;
+    roots.push({ dir: resolved, prefix: path.basename(resolved) });
+  }
 
-  const walk = (dir: string, depth: number) => {
+  if (roots.length === 0) return [];
+
+  const results: PdfSourceItem[] = [];
+  const seenPdfPaths = new Set<string>();
+  const visitedDirs = new Set<string>();
+
+  const addPdf = (targetPath: string, displayName: string, relativePath: string) => {
+    const resolvedPdf = path.resolve(targetPath);
+    const key = resolvedPdf.toLowerCase();
+    if (seenPdfPaths.has(key)) return;
+    if (!fs.existsSync(resolvedPdf)) return;
+
+    let sizeBytes = 0;
+    try {
+      const st = fs.statSync(resolvedPdf);
+      if (!st.isFile()) return;
+      sizeBytes = st.size;
+    } catch {
+      return;
+    }
+
+    seenPdfPaths.add(key);
+    results.push({
+      id: crypto.createHash('md5').update(key).digest('hex').slice(0, 12),
+      name: displayName,
+      relativePath,
+      fullPath: resolvedPdf,
+      category: inferCategory(relativePath),
+      sizeBytes,
+    });
+  };
+
+  const walk = (dir: string, virtualBase: string, depth: number) => {
     if (depth > 6) return;
+    let realDir: string;
+    try {
+      realDir = fs.realpathSync(dir);
+    } catch {
+      realDir = path.resolve(dir);
+    }
+    const dirKey = realDir.toLowerCase();
+    if (visitedDirs.has(dirKey)) return;
+    visitedDirs.add(dirKey);
+
     let entries: fs.Dirent[];
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -167,30 +223,42 @@ export function scanPdfArchive(archiveDir: string): PdfSourceItem[] {
     }
 
     for (const entry of entries) {
-      if (entry.name.startsWith('.')) continue;
+      if (entry.name.startsWith('.') || entry.name === '_assets' || entry.name === 'node_modules') {
+        continue;
+      }
       const fullPath = path.join(dir, entry.name);
+      const relPath = virtualBase ? path.join(virtualBase, entry.name) : entry.name;
+      const lowerName = entry.name.toLowerCase();
+
       if (entry.isDirectory()) {
-        walk(fullPath, depth + 1);
-      } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.pdf')) {
-        let sizeBytes = 0;
+        walk(fullPath, relPath, depth + 1);
+      } else if (entry.isFile() && lowerName.endsWith('.pdf')) {
+        addPdf(fullPath, entry.name, relPath);
+      } else if (entry.isFile() && lowerName.endsWith('.lnk') && options.resolveShortcut) {
+        const target = options.resolveShortcut(fullPath);
+        if (!target || !fs.existsSync(target)) continue;
         try {
-          sizeBytes = fs.statSync(fullPath).size;
+          const st = fs.statSync(target);
+          if (st.isFile() && target.toLowerCase().endsWith('.pdf')) {
+            const pdfName = path.basename(target);
+            const relDir = path.dirname(relPath);
+            const displayRel = relDir === '.' ? pdfName : path.join(relDir, pdfName);
+            addPdf(target, pdfName, displayRel);
+          } else if (st.isDirectory()) {
+            const folderLabel = entry.name.replace(/\.lnk$/i, '');
+            const nextVirtual = virtualBase ? path.join(virtualBase, folderLabel) : folderLabel;
+            walk(target, nextVirtual, depth + 1);
+          }
         } catch {
-          // ignore
+          // ignore broken shortcut target
         }
-        const relativePath = path.relative(archiveDir, fullPath);
-        results.push({
-          id: crypto.createHash('md5').update(fullPath).digest('hex').slice(0, 12),
-          name: entry.name,
-          relativePath,
-          fullPath,
-          category: inferCategory(relativePath),
-          sizeBytes,
-        });
       }
     }
   };
 
-  walk(archiveDir, 0);
+  for (const root of roots) {
+    walk(root.dir, root.prefix, 0);
+  }
+
   return results.sort((a, b) => a.name.localeCompare(b.name, 'tr'));
 }

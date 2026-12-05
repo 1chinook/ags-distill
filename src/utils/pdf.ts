@@ -91,7 +91,7 @@ export async function renderPdfPages(
 export async function cropBoundingBoxFromPage(
   pageDataUrl: string,
   box: BoundingBox,
-  paddingPercent = 12
+  paddingPercent = 6
 ): Promise<string | undefined> {
   const ymin = Math.max(0, Math.min(1000, box.ymin - paddingPercent));
   const xmin = Math.max(0, Math.min(1000, box.xmin - paddingPercent));
