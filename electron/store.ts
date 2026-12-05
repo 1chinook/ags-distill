@@ -7,6 +7,8 @@ import type {
   PdfSourceItem,
   ReviewRating,
   SavedNote,
+  TokenUsage,
+  UsageStats,
 } from '../shared/types';
 
 export const DEFAULT_CONFIG: AppConfig = {
@@ -20,12 +22,55 @@ export class LocalStore {
   private configPath: string;
   private notesPath: string;
   private archiveCachePath: string;
+  private usageStatsPath: string;
 
   constructor(userDataDir: string) {
     fs.mkdirSync(userDataDir, { recursive: true });
     this.configPath = path.join(userDataDir, 'config.json');
     this.notesPath = path.join(userDataDir, 'notes-index.json');
     this.archiveCachePath = path.join(userDataDir, 'archive-cache.json');
+    this.usageStatsPath = path.join(userDataDir, 'usage-stats.json');
+  }
+
+  getUsageStats(): UsageStats {
+    try {
+      if (fs.existsSync(this.usageStatsPath)) {
+        const raw = JSON.parse(fs.readFileSync(this.usageStatsPath, 'utf-8')) as Partial<UsageStats>;
+        return {
+          totalDistills: raw.totalDistills ?? 0,
+          totalInputTokens: raw.totalInputTokens ?? 0,
+          totalOutputTokens: raw.totalOutputTokens ?? 0,
+          totalThoughtTokens: raw.totalThoughtTokens ?? 0,
+          totalTokens: raw.totalTokens ?? 0,
+        };
+      }
+    } catch {
+      // ignore
+    }
+    return {
+      totalDistills: 0,
+      totalInputTokens: 0,
+      totalOutputTokens: 0,
+      totalThoughtTokens: 0,
+      totalTokens: 0,
+    };
+  }
+
+  recordUsage(usage: TokenUsage): UsageStats {
+    const cur = this.getUsageStats();
+    const next: UsageStats = {
+      totalDistills: cur.totalDistills + 1,
+      totalInputTokens: cur.totalInputTokens + usage.inputTokens,
+      totalOutputTokens: cur.totalOutputTokens + usage.outputTokens,
+      totalThoughtTokens: cur.totalThoughtTokens + usage.thoughtTokens,
+      totalTokens: cur.totalTokens + usage.totalTokens,
+    };
+    try {
+      fs.writeFileSync(this.usageStatsPath, JSON.stringify(next, null, 2), 'utf-8');
+    } catch {
+      // non-fatal
+    }
+    return next;
   }
 
   getCachedArchive(archiveDir: string, vaultDir: string): PdfSourceItem[] | null {

@@ -97,6 +97,29 @@ export interface DistilledContent {
   quickChecks: QuickCheckItem[];
 }
 
+export type DistillQualityMode = 'economy' | 'detailed';
+
+export interface TokenUsage {
+  inputTokens: number;
+  outputTokens: number;
+  thoughtTokens: number;
+  totalTokens: number;
+  model: GeminiModelId;
+}
+
+export interface UsageStats {
+  totalDistills: number;
+  totalInputTokens: number;
+  totalOutputTokens: number;
+  totalThoughtTokens: number;
+  totalTokens: number;
+}
+
+export interface DistillResponse {
+  content: DistilledContent;
+  usage: TokenUsage;
+}
+
 export interface DistillRequest {
   examTrack: ExamTrack;
   subject: string;
@@ -105,6 +128,7 @@ export interface DistillRequest {
   sourcePdfName: string;
   sourcePdfPath: string;
   focusNote?: string;
+  qualityMode?: DistillQualityMode;
   pages: PageImagePayload[];
 }
 
@@ -149,7 +173,8 @@ export interface ElectronAPI {
   pickFolder: (title: string) => Promise<string | null>;
   getPdfSize: (fullPath: string) => Promise<number>;
   readPdfRange: (fullPath: string, offset: number, length: number) => Promise<Uint8Array>;
-  distillPages: (req: DistillRequest) => Promise<DistilledContent>;
+  distillPages: (req: DistillRequest) => Promise<DistillResponse>;
+  getUsageStats: () => Promise<UsageStats>;
   saveNote: (payload: SaveNotePayload) => Promise<SavedNote>;
   listNotes: () => Promise<SavedNote[]>;
   deleteNote: (id: string) => Promise<void>;

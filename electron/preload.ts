@@ -20,6 +20,7 @@ const api: ElectronAPI = {
   readPdfRange: (fullPath: string, offset: number, length: number) =>
     ipcRenderer.invoke('pdf:readRange', fullPath, offset, length),
   distillPages: (req: DistillRequest) => ipcRenderer.invoke('gemini:distill', req),
+  getUsageStats: () => ipcRenderer.invoke('usage:getStats'),
   saveNote: (payload: SaveNotePayload) => ipcRenderer.invoke('notes:save', payload),
   listNotes: () => ipcRenderer.invoke('notes:list'),
   deleteNote: (id: string) => ipcRenderer.invoke('notes:delete', id),

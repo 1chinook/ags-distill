@@ -135,8 +135,12 @@ function registerIpcHandlers() {
 
   ipcMain.handle('gemini:distill', async (_ev, req: DistillRequest) => {
     const cfg = store.getConfig();
-    return distillPagesWithGemini(cfg.geminiApiKey, cfg.model, req);
+    const res = await distillPagesWithGemini(cfg.geminiApiKey, cfg.model, req);
+    store.recordUsage(res.usage);
+    return res;
   });
+
+  ipcMain.handle('usage:getStats', () => store.getUsageStats());
 
   ipcMain.handle('notes:save', (_ev, payload: SaveNotePayload) => {
     const cfg = store.getConfig();

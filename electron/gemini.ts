@@ -1,5 +1,11 @@
 import { GoogleGenAI } from '@google/genai';
-import type { DistilledContent, DistillRequest, GeminiModelId } from '../shared/types';
+import type {
+  DistilledContent,
+  DistillRequest,
+  DistillResponse,
+  GeminiModelId,
+  TokenUsage,
+} from '../shared/types';
 
 const DISTILL_JSON_SCHEMA = {
   type: 'object',
@@ -146,7 +152,7 @@ export async function distillPagesWithGemini(
   apiKey: string,
   model: GeminiModelId,
   req: DistillRequest
-): Promise<DistilledContent> {
+): Promise<DistillResponse> {
   if (!apiKey || !apiKey.trim()) {
     throw new Error('Gemini API anahtarı ayarlanmamış. Lütfen Ayarlar sekmesinden API anahtarınızı girin.');
   }
@@ -155,10 +161,18 @@ export async function distillPagesWithGemini(
   }
 
   const ai = new GoogleGenAI({ apiKey: apiKey.trim() });
+  const isDetailed = req.qualityMode === 'detailed';
+  const imageResolution = isDetailed ? 'medium' : 'low';
+  const thinkingLevel = isDetailed ? 'medium' : 'low';
 
   const contentParts: Array<
     | { type: 'text'; text: string }
-    | { type: 'image'; data: string; mime_type: 'image/jpeg' | 'image/png' }
+    | {
+        type: 'image';
+        data: string;
+        mime_type: 'image/jpeg' | 'image/png';
+        resolution?: 'low' | 'medium' | 'high';
+      }
   > = [
     {
       type: 'text',
@@ -186,6 +200,7 @@ export async function distillPagesWithGemini(
       type: 'image',
       data: page.base64Data,
       mime_type: page.mimeType,
+      resolution: imageResolution,
     });
   }
 
@@ -193,6 +208,9 @@ export async function distillPagesWithGemini(
     model,
     store: false,
     system_instruction: buildSystemInstruction(req),
+    generation_config: {
+      thinking_level: thinkingLevel,
+    },
     input: [
       {
         type: 'user_input',
@@ -219,13 +237,30 @@ export async function distillPagesWithGemini(
     parsed = JSON.parse(cleaned) as DistilledContent;
   }
 
+  const u = interaction.usage;
+  const inputTokens = u?.total_input_tokens ?? 0;
+  const outputTokens = u?.total_output_tokens ?? 0;
+  const thoughtTokens = u?.total_thought_tokens ?? 0;
+  const totalTokens = u?.total_tokens ?? inputTokens + outputTokens + thoughtTokens;
+
+  const usage: TokenUsage = {
+    inputTokens,
+    outputTokens,
+    thoughtTokens,
+    totalTokens,
+    model,
+  };
+
   return {
-    summary: parsed.summary || '',
-    keyConcepts: Array.isArray(parsed.keyConcepts) ? parsed.keyConcepts.slice(0, 5) : [],
-    formulas: Array.isArray(parsed.formulas) ? parsed.formulas.slice(0, 5) : [],
-    exemplarQuestions: Array.isArray(parsed.exemplarQuestions) ? parsed.exemplarQuestions.slice(0, 3) : [],
-    memoryHooks: Array.isArray(parsed.memoryHooks) ? parsed.memoryHooks.slice(0, 3) : [],
-    quickChecks: Array.isArray(parsed.quickChecks) ? parsed.quickChecks.slice(0, 3) : [],
+    content: {
+      summary: parsed.summary || '',
+      keyConcepts: Array.isArray(parsed.keyConcepts) ? parsed.keyConcepts.slice(0, 5) : [],
+      formulas: Array.isArray(parsed.formulas) ? parsed.formulas.slice(0, 5) : [],
+      exemplarQuestions: Array.isArray(parsed.exemplarQuestions) ? parsed.exemplarQuestions.slice(0, 3) : [],
+      memoryHooks: Array.isArray(parsed.memoryHooks) ? parsed.memoryHooks.slice(0, 3) : [],
+      quickChecks: Array.isArray(parsed.quickChecks) ? parsed.quickChecks.slice(0, 3) : [],
+    },
+    usage,
   };
 }
 

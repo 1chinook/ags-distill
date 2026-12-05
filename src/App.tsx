@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { BookMarked, Brain, Settings, Sparkles } from 'lucide-react';
-import type { AppConfig, ReviewRating, SavedNote } from '../shared/types';
+import type { AppConfig, ReviewRating, SavedNote, UsageStats } from '../shared/types';
 import { DistillView } from './components/DistillView';
 import { LibraryView } from './components/LibraryView';
 import { ReviewView } from './components/ReviewView';
@@ -12,15 +12,23 @@ export function App() {
   const [tab, setTab] = useState<Tab>('distill');
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [notes, setNotes] = useState<SavedNote[]>([]);
+  const [usageStats, setUsageStats] = useState<UsageStats | null>(null);
+
+  const refreshUsageStats = async () => {
+    const stats = await window.agsApi.getUsageStats();
+    setUsageStats(stats);
+  };
 
   useEffect(() => {
     const boot = async () => {
-      const [cfg, list] = await Promise.all([
+      const [cfg, list, stats] = await Promise.all([
         window.agsApi.getConfig(),
         window.agsApi.listNotes(),
+        window.agsApi.getUsageStats(),
       ]);
       setConfig(cfg);
       setNotes(list);
+      setUsageStats(stats);
     };
     boot();
   }, []);
@@ -118,6 +126,11 @@ export function App() {
 
         <div className="pt-4 border-t border-slate-800/80 px-2 text-[11px] text-slate-500 space-y-1">
           <div className="truncate">Model: {config?.model ?? '...'}</div>
+          {usageStats && (
+            <div className="truncate text-slate-400">
+              Toplam: {usageStats.totalTokens.toLocaleString('tr-TR')} token ({usageStats.totalDistills} not)
+            </div>
+          )}
           <div className="truncate">Obsidian Vault bağlı</div>
         </div>
       </aside>
@@ -129,6 +142,7 @@ export function App() {
             hasApiKey={Boolean(config?.geminiApiKey)}
             onOpenSettings={() => setTab('settings')}
             onNoteSaved={handleNoteSaved}
+            onUsageUpdated={refreshUsageStats}
           />
         )}
         {tab === 'library' && (
