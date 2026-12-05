@@ -24,7 +24,7 @@ function Stop-DesktopInstance {
         if ([int]::TryParse($parts[0], [ref]$targetPid) -and $targetPid -gt 4 -and $targetPid -ne $PID) {
             if ($parts.Length -gt 1) { [void][long]::TryParse($parts[1], [ref]$expectedTicks) }
             $proc = Get-Process -Id $targetPid -ErrorAction SilentlyContinue
-            if ($proc -and $proc.ProcessName -match '^electron$') {
+            if ($proc -and $proc.ProcessName -match '^(electron|cmd|powershell|pwsh)$') {
                 $matchesStart = $false
                 if ($expectedTicks -gt 0) {
                     try { $matchesStart = ($proc.StartTime.ToFileTimeUtc() -eq $expectedTicks) } catch { $matchesStart = $false }
@@ -36,13 +36,14 @@ function Stop-DesktopInstance {
             }
         }
     }
+    Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
 }
 
 try {
     Write-Host "=== $ProjectName ===" -ForegroundColor Cyan
 
+    Stop-DesktopInstance
     if ($StopOnly) {
-        Stop-DesktopInstance
         Write-Host "[OK] $ProjectName durduruldu." -ForegroundColor Green
         exit 0
     }
@@ -75,7 +76,9 @@ try {
         throw "Electron calistirilabilir dosyasi bulunamadi: $electronExe"
     }
 
-    $proc = Start-Process -FilePath $electronExe -ArgumentList @('.') -WorkingDirectory $ProjectDir -PassThru
+    $logFile = Get-LauncherLogPath -ProjectName $ProjectName -Port 0
+    $cmdLine = "cd . & `"$electronExe`" . > `"$logFile`" 2>&1"
+    $proc = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', $cmdLine) -WorkingDirectory $ProjectDir -WindowStyle Hidden -PassThru
     $pidFile = Get-LauncherPidPath -ProjectName $ProjectName -Port 0
     $startTicks = try { $proc.StartTime.ToFileTimeUtc() } catch { 0 }
     Set-Content -LiteralPath $pidFile -Value ("{0}|{1}|{2}" -f $proc.Id, $startTicks, $ProjectDir) -Encoding UTF8
