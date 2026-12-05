@@ -31,6 +31,47 @@ function sanitizeFolderName(name: string): string {
   return name.replace(/[<>:"/\\|?*]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Genel';
 }
 
+function toCleanTitleTr(input: string): string {
+  const cleaned = input.replace(/[<>:"/\\|?*]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return 'Konu Notu';
+  // If user typed all lowercase, capitalize first letter of each word (Turkish locale)
+  if (cleaned === cleaned.toLocaleLowerCase('tr-TR')) {
+    return cleaned
+      .split(' ')
+      .map((w) => (w ? w[0].toLocaleUpperCase('tr-TR') + w.slice(1) : ''))
+      .join(' ');
+  }
+  return cleaned;
+}
+
+function buildCleanBaseName(topic: string, pageRange: string): string {
+  const cleanTopic = toCleanTitleTr(topic).slice(0, 80).trim();
+  const cleanPages = pageRange
+    .replace(/[<>:"/\\|?*]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (cleanPages) {
+    return `${cleanTopic} (s. ${cleanPages})`;
+  }
+  return cleanTopic;
+}
+
+function resolveUniqueMdPath(targetDir: string, baseName: string, existingPath?: string): string {
+  if (existingPath && fs.existsSync(existingPath)) {
+    return existingPath;
+  }
+  let candidate = path.join(targetDir, `${baseName}.md`);
+  if (!fs.existsSync(candidate)) {
+    return candidate;
+  }
+  let counter = 2;
+  while (fs.existsSync(candidate)) {
+    candidate = path.join(targetDir, `${baseName} (${counter}).md`);
+    counter += 1;
+  }
+  return candidate;
+}
+
 function formatDateTr(iso: string): string {
   return iso.slice(0, 10);
 }
@@ -125,23 +166,26 @@ export function buildObsidianMarkdown(note: SavedNote): string {
 }
 
 export function exportNoteToObsidian(vaultDir: string, note: SavedNote): SavedNote {
-  const notesRoot = path.join(vaultDir, 'Notlar');
-  const assetsDir = path.join(notesRoot, '_assets');
-  const targetDir = path.join(
-    notesRoot,
-    sanitizeFolderName(note.examTrack),
-    sanitizeFolderName(note.subject)
-  );
+  const assetsDir = path.join(vaultDir, '_assets');
+  const targetDir = path.join(vaultDir, sanitizeFolderName(note.subject));
 
   fs.mkdirSync(assetsDir, { recursive: true });
   fs.mkdirSync(targetDir, { recursive: true });
+
+  const baseName = buildCleanBaseName(note.topic, note.pageRange);
 
   // Save cropped PNG assets if present
   const updatedExemplars = note.content.exemplarQuestions.map((q, idx) => {
     if (q.croppedImageDataUrl && q.croppedImageDataUrl.startsWith('data:image/')) {
       const base64Data = q.croppedImageDataUrl.replace(/^data:image\/\w+;base64,/, '');
-      const assetFileName = `${note.id}-emsal-${idx + 1}.png`;
-      const assetFullPath = path.join(assetsDir, assetFileName);
+      let assetFileName = `${baseName} - Emsal ${idx + 1}.png`;
+      let assetFullPath = path.join(assetsDir, assetFileName);
+      let suffix = 2;
+      while (fs.existsSync(assetFullPath)) {
+        assetFileName = `${baseName} - Emsal ${idx + 1} (${suffix}).png`;
+        assetFullPath = path.join(assetsDir, assetFileName);
+        suffix += 1;
+      }
       fs.writeFileSync(assetFullPath, Buffer.from(base64Data, 'base64'));
       return {
         ...q,
@@ -152,9 +196,7 @@ export function exportNoteToObsidian(vaultDir: string, note: SavedNote): SavedNo
     return q;
   });
 
-  const datePrefix = formatDateTr(note.createdAt);
-  const fileName = `${datePrefix}_${slugifyTr(note.topic)}.md`;
-  const fullMdPath = path.join(targetDir, fileName);
+  const fullMdPath = resolveUniqueMdPath(targetDir, baseName, note.obsidianFilePath || undefined);
 
   const finalizedNote: SavedNote = {
     ...note,

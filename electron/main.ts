@@ -205,8 +205,12 @@ function registerIpcHandlers() {
       return null;
     }
     const cfg = store.getConfig();
-    const fullPath = path.join(cfg.vaultDir, 'Notlar', '_assets', assetFileName);
-    if (!fs.existsSync(fullPath)) return null;
+    const candidates = [
+      path.join(cfg.vaultDir, '_assets', assetFileName),
+      path.join(cfg.vaultDir, 'Notlar', '_assets', assetFileName),
+    ];
+    const fullPath = candidates.find((p) => fs.existsSync(p));
+    if (!fullPath) return null;
     const base64 = fs.readFileSync(fullPath).toString('base64');
     return `data:image/png;base64,${base64}`;
   });

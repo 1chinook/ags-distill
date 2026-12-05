@@ -181,7 +181,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ config, onSaveConfig
 
           <div>
             <label className="block text-xs text-slate-400 mb-1.5">
-              Obsidian Vault Klasörü (Notlar buraya <code>Notlar/</code> altına yazılır)
+              Obsidian Vault Klasörü (Notlar buraya doğrudan <code>&lt;Ders&gt;/</code> klasörlerine yazılır)
             </label>
             <div className="flex items-center gap-2">
               <input
