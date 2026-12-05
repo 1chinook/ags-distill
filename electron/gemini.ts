@@ -158,7 +158,7 @@ export async function distillPagesWithGemini(
 
   const contentParts: Array<
     | { type: 'text'; text: string }
-    | { type: 'image'; data: string; mime_type: 'image/png' }
+    | { type: 'image'; data: string; mime_type: 'image/jpeg' | 'image/png' }
   > = [
     {
       type: 'text',
@@ -184,8 +184,8 @@ export async function distillPagesWithGemini(
     });
     contentParts.push({
       type: 'image',
-      data: page.base64Png,
-      mime_type: 'image/png',
+      data: page.base64Data,
+      mime_type: page.mimeType,
     });
   }
 

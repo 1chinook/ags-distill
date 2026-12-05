@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FileText,
   FolderOpen,
@@ -19,10 +19,11 @@ import {
   type SavedNote,
 } from '../../shared/types';
 import {
-  cropBoundingBoxFromPage,
-  getPdfPageCount,
+  openPdfDocument,
   parsePageRange,
-  renderPdfPages,
+  renderAndCropPageRegion,
+  renderPdfPagesCompact,
+  type PdfDocHandle,
   type RenderedPage,
 } from '../utils/pdf';
 import { NoteView } from './NoteView';
@@ -45,7 +46,8 @@ export const DistillView: React.FC<DistillViewProps> = ({
 
   // Selected source & form state
   const [selectedPdf, setSelectedPdf] = useState<{ fullPath: string; name: string } | null>(null);
-  const [pdfBytes, setPdfBytes] = useState<Uint8Array | null>(null);
+  const pdfDocRef = useRef<PdfDocHandle | null>(null);
+  const [openingPdf, setOpeningPdf] = useState(false);
   const [totalPages, setTotalPages] = useState<number>(0);
 
   const [examTrack, setExamTrack] = useState<ExamTrack>('Rutin');
@@ -56,17 +58,38 @@ export const DistillView: React.FC<DistillViewProps> = ({
 
   // Processing & output state
   const [renderedPages, setRenderedPages] = useState<RenderedPage[]>([]);
+  const [renderedKey, setRenderedKey] = useState<string>('');
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [distilling, setDistilling] = useState(false);
+  const [stageText, setStageText] = useState<string>('');
+  const [elapsedSec, setElapsedSec] = useState<number>(0);
   const [saving, setSaving] = useState(false);
   const [distilled, setDistilled] = useState<DistilledContent | null>(null);
   const [savedResult, setSavedResult] = useState<SavedNote | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const loadArchive = async () => {
+  useEffect(() => {
+    if (!distilling) {
+      setElapsedSec(0);
+      return;
+    }
+    const start = Date.now();
+    const timer = window.setInterval(() => {
+      setElapsedSec(Math.round((Date.now() - start) / 100) / 10);
+    }, 200);
+    return () => window.clearInterval(timer);
+  }, [distilling]);
+
+  useEffect(() => {
+    return () => {
+      pdfDocRef.current?.destroy().catch(() => {});
+    };
+  }, []);
+
+  const loadArchive = async (forceRefresh = false) => {
     setScanning(true);
     try {
-      const items = await window.agsApi.scanPdfArchive();
+      const items = await window.agsApi.scanPdfArchive(forceRefresh);
       setArchive(items);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
@@ -76,7 +99,7 @@ export const DistillView: React.FC<DistillViewProps> = ({
   };
 
   useEffect(() => {
-    loadArchive();
+    loadArchive(false);
   }, []);
 
   const filteredArchive = useMemo(() => {
@@ -96,7 +119,9 @@ export const DistillView: React.FC<DistillViewProps> = ({
     setDistilled(null);
     setSavedResult(null);
     setRenderedPages([]);
+    setRenderedKey('');
     setSelectedPdf({ fullPath, name });
+    setOpeningPdf(true);
 
     if (category) {
       setExamTrack(category);
@@ -107,14 +132,19 @@ export const DistillView: React.FC<DistillViewProps> = ({
     }
 
     try {
-      const bytes = await window.agsApi.readPdfBytes(fullPath);
-      setPdfBytes(bytes);
-      const count = await getPdfPageCount(bytes);
-      setTotalPages(count);
+      if (pdfDocRef.current) {
+        await pdfDocRef.current.destroy().catch(() => {});
+        pdfDocRef.current = null;
+      }
+      const doc = await openPdfDocument(fullPath);
+      pdfDocRef.current = doc;
+      setTotalPages(doc.numPages);
     } catch (err) {
-      setPdfBytes(null);
+      pdfDocRef.current = null;
       setTotalPages(0);
       setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setOpeningPdf(false);
     }
   };
 
@@ -126,7 +156,7 @@ export const DistillView: React.FC<DistillViewProps> = ({
   };
 
   const handlePreviewPages = async (): Promise<RenderedPage[] | null> => {
-    if (!pdfBytes || !selectedPdf) {
+    if (!pdfDocRef.current || !selectedPdf) {
       setErrorMsg('Önce bir PDF kaynağı seçin.');
       return null;
     }
@@ -140,11 +170,17 @@ export const DistillView: React.FC<DistillViewProps> = ({
       return null;
     }
 
+    const key = `${selectedPdf.fullPath}::${pageNums.join(',')}`;
+    if (renderedKey === key && renderedPages.length === pageNums.length) {
+      return renderedPages;
+    }
+
     setErrorMsg(null);
     setLoadingPreview(true);
     try {
-      const pages = await renderPdfPages(pdfBytes, pageNums, 2.0);
+      const pages = await renderPdfPagesCompact(pdfDocRef.current, pageNums);
       setRenderedPages(pages);
+      setRenderedKey(key);
       return pages;
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
@@ -159,7 +195,7 @@ export const DistillView: React.FC<DistillViewProps> = ({
       setErrorMsg('Gemini API anahtarı tanımlı değil. Lütfen Ayarlar sekmesinden ekleyin.');
       return;
     }
-    if (!selectedPdf || !pdfBytes) {
+    if (!selectedPdf || !pdfDocRef.current) {
       setErrorMsg('Önce bir PDF kaynağı seçin.');
       return;
     }
@@ -173,12 +209,14 @@ export const DistillView: React.FC<DistillViewProps> = ({
     setDistilling(true);
 
     try {
+      setStageText('Sayfalar hazırlanıyor...');
       const pages = await handlePreviewPages();
       if (!pages || pages.length === 0) {
         setDistilling(false);
         return;
       }
 
+      setStageText('Gemini analiz ediyor...');
       const rawResult = await window.agsApi.distillPages({
         examTrack,
         subject: subject.trim() || 'Genel',
@@ -189,21 +227,23 @@ export const DistillView: React.FC<DistillViewProps> = ({
         focusNote: focusNote.trim() || undefined,
         pages: pages.map((p) => ({
           pageNumber: p.pageNumber,
-          base64Png: p.base64Png,
+          base64Data: p.base64Data,
+          mimeType: p.mimeType,
           width: p.width,
           height: p.height,
         })),
       });
 
-      // Auto-crop exemplar question bounding boxes from rendered high-res pages
-      const pageMap = new Map<number, RenderedPage>();
-      pages.forEach((p) => pageMap.set(p.pageNumber, p));
+      setStageText('Emsal şekiller kırpılıyor...');
+      const doc = pdfDocRef.current;
+      const fallbackPage = pages[0]?.pageNumber ?? 1;
 
       const enrichedExemplars = await Promise.all(
         rawResult.exemplarQuestions.map(async (q) => {
-          const targetPage = pageMap.get(q.sourcePage) || pages[0];
-          if (targetPage && q.boundingBox) {
-            const cropped = await cropBoundingBoxFromPage(targetPage.dataUrl, q.boundingBox);
+          if (doc && q.boundingBox) {
+            const pageNum =
+              pages.some((p) => p.pageNumber === q.sourcePage) ? q.sourcePage : fallbackPage;
+            const cropped = await renderAndCropPageRegion(doc, pageNum, q.boundingBox);
             return { ...q, croppedImageDataUrl: cropped };
           }
           return q;
@@ -218,6 +258,7 @@ export const DistillView: React.FC<DistillViewProps> = ({
       setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
       setDistilling(false);
+      setStageText('');
     }
   };
 
@@ -270,8 +311,8 @@ export const DistillView: React.FC<DistillViewProps> = ({
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={loadArchive}
-                title="Arşivi Yenile"
+                onClick={() => loadArchive(true)}
+                title="Arşivi Yeniden Tara"
                 className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${scanning ? 'animate-spin' : ''}`} />
@@ -348,7 +389,9 @@ export const DistillView: React.FC<DistillViewProps> = ({
           {selectedPdf && (
             <div className="text-xs rounded-lg bg-indigo-950/40 border border-indigo-800/40 px-3 py-2 text-indigo-200 flex items-center justify-between">
               <span className="truncate font-medium">{selectedPdf.name}</span>
-              <span className="shrink-0 ml-2 text-indigo-300">{totalPages} sayfa</span>
+              <span className="shrink-0 ml-2 text-indigo-300">
+                {openingPdf ? 'Açılıyor...' : `${totalPages} sayfa`}
+              </span>
             </div>
           )}
         </div>
@@ -457,7 +500,7 @@ export const DistillView: React.FC<DistillViewProps> = ({
               {distilling ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  Gemini Damıtıyor...
+                  {stageText || 'Gemini Damıtıyor...'} ({elapsedSec.toFixed(1)}s)
                 </>
               ) : (
                 <>

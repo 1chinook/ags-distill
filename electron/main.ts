@@ -4,7 +4,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { distillPagesWithGemini, testGeminiConnection } from './gemini';
 import { exportNoteToObsidian } from './obsidian';
-import { LocalStore, scanPdfArchive } from './store';
+import { LocalStore, scanPdfArchiveAsync } from './store';
 import type {
   AppConfig,
   DistillRequest,
@@ -60,12 +60,20 @@ function registerIpcHandlers() {
     testGeminiConnection(apiKey, model)
   );
 
-  ipcMain.handle('archive:scan', () => {
+  ipcMain.handle('archive:scan', async (_ev, forceRefresh?: boolean) => {
     const cfg = store.getConfig();
-    return scanPdfArchive(cfg.archiveDir, {
+    if (!forceRefresh) {
+      const cached = store.getCachedArchive(cfg.archiveDir, cfg.vaultDir);
+      if (cached && cached.length > 0) {
+        return cached;
+      }
+    }
+    const items = await scanPdfArchiveAsync(cfg.archiveDir, {
       extraDirs: cfg.vaultDir ? [cfg.vaultDir] : [],
       resolveShortcut: resolveWindowsShortcut,
     });
+    store.saveCachedArchive(cfg.archiveDir, cfg.vaultDir, items);
+    return items;
   });
 
   ipcMain.handle('dialog:pickPdf', async () => {
@@ -90,7 +98,7 @@ function registerIpcHandlers() {
     return res.filePaths[0];
   });
 
-  ipcMain.handle('pdf:readBytes', (_ev, fullPath: string) => {
+  const resolvePdfPath = (fullPath: string): string => {
     let resolved = fullPath;
     if (resolved && resolved.toLowerCase().endsWith('.lnk')) {
       const target = resolveWindowsShortcut(resolved);
@@ -99,11 +107,30 @@ function registerIpcHandlers() {
     if (!resolved || !resolved.toLowerCase().endsWith('.pdf')) {
       throw new Error('Geçersiz PDF dosya yolu.');
     }
+    return resolved;
+  };
+
+  ipcMain.handle('pdf:getSize', async (_ev, fullPath: string) => {
+    const resolved = resolvePdfPath(fullPath);
     if (!fs.existsSync(resolved)) {
       throw new Error(`PDF dosyası bulunamadı: ${resolved}`);
     }
-    const buf = fs.readFileSync(resolved);
-    return new Uint8Array(buf);
+    const stat = await fs.promises.stat(resolved);
+    return stat.size;
+  });
+
+  ipcMain.handle('pdf:readRange', async (_ev, fullPath: string, offset: number, length: number) => {
+    const resolved = resolvePdfPath(fullPath);
+    const fh = await fs.promises.open(resolved, 'r');
+    try {
+      const safeOffset = Math.max(0, Math.floor(offset));
+      const safeLength = Math.max(1, Math.min(4 * 1024 * 1024, Math.floor(length)));
+      const buf = Buffer.allocUnsafe(safeLength);
+      const { bytesRead } = await fh.read(buf, 0, safeLength, safeOffset);
+      return new Uint8Array(buf.buffer, buf.byteOffset, bytesRead);
+    } finally {
+      await fh.close();
+    }
   });
 
   ipcMain.handle('gemini:distill', async (_ev, req: DistillRequest) => {

@@ -14,6 +14,11 @@ const MODEL_OPTIONS: { id: GeminiModelId; label: string; desc: string }[] = [
     desc: 'Hızlı, dengeli ve multimodal PDF/geometri analizi için ideal.',
   },
   {
+    id: 'gemini-3.5-flash-lite',
+    label: 'Gemini 3.5 Flash-Lite (Ultra Hızlı)',
+    desc: 'En hızlı ve en düşük maliyetli seçenek — hızlı tarama ve sözel/AGS notları için.',
+  },
+  {
     id: 'gemini-4-neon',
     label: 'Gemini 4 Neon',
     desc: 'Üst düzey muhakeme — karmaşık ÖABT ispat ve analiz soruları için.',

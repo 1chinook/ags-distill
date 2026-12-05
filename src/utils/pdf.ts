@@ -4,8 +4,43 @@ import type { BoundingBox, PageImagePayload } from '../../shared/types';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
+export type PdfDocHandle = pdfjsLib.PDFDocumentProxy;
+
 export interface RenderedPage extends PageImagePayload {
   dataUrl: string;
+}
+
+class ElectronRangeTransport extends pdfjsLib.PDFDataRangeTransport {
+  private fullPath: string;
+
+  constructor(fullPath: string, length: number) {
+    super(length, null);
+    this.fullPath = fullPath;
+  }
+
+  override requestDataRange(begin: number, end: number): void {
+    const length = Math.max(1, end - begin);
+    window.agsApi
+      .readPdfRange(this.fullPath, begin, length)
+      .then((chunk) => {
+        this.onDataRange(begin, chunk);
+      })
+      .catch((err) => {
+        console.error('PDF range read failed:', err);
+      });
+  }
+}
+
+export async function openPdfDocument(fullPath: string): Promise<PdfDocHandle> {
+  const size = await window.agsApi.getPdfSize(fullPath);
+  const rangeTransport = new ElectronRangeTransport(fullPath, size);
+  const loadingTask = pdfjsLib.getDocument({
+    range: rangeTransport,
+    rangeChunkSize: 65536 * 4, // 256 KB chunks
+    disableAutoFetch: true,
+    disableStream: true,
+  });
+  return loadingTask.promise;
 }
 
 export function parsePageRange(input: string, maxPages: number): number[] {
@@ -38,60 +73,59 @@ export function parsePageRange(input: string, maxPages: number): number[] {
   return Array.from(pages).sort((a, b) => a - b);
 }
 
-export async function getPdfPageCount(pdfBytes: Uint8Array): Promise<number> {
-  const loadingTask = pdfjsLib.getDocument({ data: pdfBytes.slice() });
-  const pdf = await loadingTask.promise;
-  const count = pdf.numPages;
-  await pdf.destroy();
-  return count;
-}
-
-export async function renderPdfPages(
-  pdfBytes: Uint8Array,
+/**
+ * Renders requested pages to compact JPEG (~180-250 KB/page instead of 4 MB PNG)
+ * so Gemini upload & analysis is 15-20x faster while keeping math/figures sharp.
+ */
+export async function renderPdfPagesCompact(
+  pdf: PdfDocHandle,
   pageNumbers: number[],
-  scale = 2.0
+  maxWidth = 1280,
+  jpegQuality = 0.8
 ): Promise<RenderedPage[]> {
-  const loadingTask = pdfjsLib.getDocument({ data: pdfBytes.slice() });
-  const pdf = await loadingTask.promise;
   const rendered: RenderedPage[] = [];
 
-  try {
-    for (const pageNum of pageNumbers) {
-      if (pageNum < 1 || pageNum > pdf.numPages) continue;
-      const page = await pdf.getPage(pageNum);
-      const viewport = page.getViewport({ scale });
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.ceil(viewport.width);
-      canvas.height = Math.ceil(viewport.height);
-      const ctx = canvas.getContext('2d');
-      if (!ctx) continue;
+  for (const pageNum of pageNumbers) {
+    if (pageNum < 1 || pageNum > pdf.numPages) continue;
+    const page = await pdf.getPage(pageNum);
+    const baseViewport = page.getViewport({ scale: 1 });
+    const scale = Math.min(1.6, maxWidth / Math.max(1, baseViewport.width));
+    const viewport = page.getViewport({ scale });
 
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) continue;
 
-      await page.render({ canvasContext: ctx, viewport }).promise;
-      const dataUrl = canvas.toDataURL('image/png');
-      const base64Png = dataUrl.replace(/^data:image\/png;base64,/, '');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      rendered.push({
-        pageNumber: pageNum,
-        dataUrl,
-        base64Png,
-        width: canvas.width,
-        height: canvas.height,
-      });
-    }
-  } finally {
-    await pdf.destroy();
+    await page.render({ canvasContext: ctx, viewport }).promise;
+    const dataUrl = canvas.toDataURL('image/jpeg', jpegQuality);
+    const base64Data = dataUrl.replace(/^data:image\/jpeg;base64,/, '');
+
+    rendered.push({
+      pageNumber: pageNum,
+      dataUrl,
+      base64Data,
+      mimeType: 'image/jpeg',
+      width: canvas.width,
+      height: canvas.height,
+    });
   }
 
   return rendered;
 }
 
-export async function cropBoundingBoxFromPage(
-  pageDataUrl: string,
+/**
+ * Renders ONLY the exemplar question's page at high DPI and crops the exact bounding box to PNG.
+ */
+export async function renderAndCropPageRegion(
+  pdf: PdfDocHandle,
+  pageNumber: number,
   box: BoundingBox,
-  paddingPercent = 6
+  paddingPercent = 12
 ): Promise<string | undefined> {
   const ymin = Math.max(0, Math.min(1000, box.ymin - paddingPercent));
   const xmin = Math.max(0, Math.min(1000, box.xmin - paddingPercent));
@@ -101,29 +135,39 @@ export async function cropBoundingBoxFromPage(
   if (ymax <= ymin + 15 || xmax <= xmin + 15) {
     return undefined;
   }
+  if (pageNumber < 1 || pageNumber > pdf.numPages) {
+    return undefined;
+  }
 
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => {
-      const sx = Math.floor((xmin / 1000) * img.width);
-      const sy = Math.floor((ymin / 1000) * img.height);
-      const sw = Math.max(1, Math.ceil(((xmax - xmin) / 1000) * img.width));
-      const sh = Math.max(1, Math.ceil(((ymax - ymin) / 1000) * img.height));
+  const page = await pdf.getPage(pageNumber);
+  const baseViewport = page.getViewport({ scale: 1 });
+  const scale = Math.min(2.2, 1800 / Math.max(1, baseViewport.width));
+  const viewport = page.getViewport({ scale });
 
-      const canvas = document.createElement('canvas');
-      canvas.width = sw;
-      canvas.height = sh;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        resolve(undefined);
-        return;
-      }
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, sw, sh);
-      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
-      resolve(canvas.toDataURL('image/png'));
-    };
-    img.onerror = () => resolve(undefined);
-    img.src = pageDataUrl;
-  });
+  const fullCanvas = document.createElement('canvas');
+  fullCanvas.width = Math.ceil(viewport.width);
+  fullCanvas.height = Math.ceil(viewport.height);
+  const fullCtx = fullCanvas.getContext('2d');
+  if (!fullCtx) return undefined;
+
+  fullCtx.fillStyle = '#ffffff';
+  fullCtx.fillRect(0, 0, fullCanvas.width, fullCanvas.height);
+  await page.render({ canvasContext: fullCtx, viewport }).promise;
+
+  const sx = Math.floor((xmin / 1000) * fullCanvas.width);
+  const sy = Math.floor((ymin / 1000) * fullCanvas.height);
+  const sw = Math.max(1, Math.ceil(((xmax - xmin) / 1000) * fullCanvas.width));
+  const sh = Math.max(1, Math.ceil(((ymax - ymin) / 1000) * fullCanvas.height));
+
+  const cropCanvas = document.createElement('canvas');
+  cropCanvas.width = sw;
+  cropCanvas.height = sh;
+  const cropCtx = cropCanvas.getContext('2d');
+  if (!cropCtx) return undefined;
+
+  cropCtx.fillStyle = '#ffffff';
+  cropCtx.fillRect(0, 0, sw, sh);
+  cropCtx.drawImage(fullCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+
+  return cropCanvas.toDataURL('image/png');
 }

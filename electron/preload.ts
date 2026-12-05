@@ -13,10 +13,12 @@ const api: ElectronAPI = {
   saveConfig: (config: Partial<AppConfig>) => ipcRenderer.invoke('config:save', config),
   testGeminiConnection: (apiKey: string, model: GeminiModelId) =>
     ipcRenderer.invoke('gemini:test', apiKey, model),
-  scanPdfArchive: () => ipcRenderer.invoke('archive:scan'),
+  scanPdfArchive: (forceRefresh?: boolean) => ipcRenderer.invoke('archive:scan', forceRefresh),
   pickPdfFile: () => ipcRenderer.invoke('dialog:pickPdf'),
   pickFolder: (title: string) => ipcRenderer.invoke('dialog:pickFolder', title),
-  readPdfBytes: (fullPath: string) => ipcRenderer.invoke('pdf:readBytes', fullPath),
+  getPdfSize: (fullPath: string) => ipcRenderer.invoke('pdf:getSize', fullPath),
+  readPdfRange: (fullPath: string, offset: number, length: number) =>
+    ipcRenderer.invoke('pdf:readRange', fullPath, offset, length),
   distillPages: (req: DistillRequest) => ipcRenderer.invoke('gemini:distill', req),
   saveNote: (payload: SaveNotePayload) => ipcRenderer.invoke('notes:save', payload),
   listNotes: () => ipcRenderer.invoke('notes:list'),

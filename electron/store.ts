@@ -19,11 +19,46 @@ export const DEFAULT_CONFIG: AppConfig = {
 export class LocalStore {
   private configPath: string;
   private notesPath: string;
+  private archiveCachePath: string;
 
   constructor(userDataDir: string) {
     fs.mkdirSync(userDataDir, { recursive: true });
     this.configPath = path.join(userDataDir, 'config.json');
     this.notesPath = path.join(userDataDir, 'notes-index.json');
+    this.archiveCachePath = path.join(userDataDir, 'archive-cache.json');
+  }
+
+  getCachedArchive(archiveDir: string, vaultDir: string): PdfSourceItem[] | null {
+    try {
+      if (!fs.existsSync(this.archiveCachePath)) return null;
+      const parsed = JSON.parse(fs.readFileSync(this.archiveCachePath, 'utf-8')) as {
+        archiveDir: string;
+        vaultDir: string;
+        items: PdfSourceItem[];
+      };
+      if (
+        parsed.archiveDir === archiveDir &&
+        parsed.vaultDir === vaultDir &&
+        Array.isArray(parsed.items)
+      ) {
+        return parsed.items;
+      }
+    } catch {
+      // ignore corrupted cache
+    }
+    return null;
+  }
+
+  saveCachedArchive(archiveDir: string, vaultDir: string, items: PdfSourceItem[]): void {
+    try {
+      fs.writeFileSync(
+        this.archiveCachePath,
+        JSON.stringify({ archiveDir, vaultDir, updatedAt: new Date().toISOString(), items }),
+        'utf-8'
+      );
+    } catch {
+      // non-fatal
+    }
   }
 
   getConfig(): AppConfig {
@@ -155,10 +190,10 @@ export interface ScanArchiveOptions {
   resolveShortcut?: (lnkPath: string) => string | null;
 }
 
-export function scanPdfArchive(
+export async function scanPdfArchiveAsync(
   archiveDir: string,
   options: ScanArchiveOptions = {}
-): PdfSourceItem[] {
+): Promise<PdfSourceItem[]> {
   const roots: { dir: string; prefix: string }[] = [];
   if (archiveDir && fs.existsSync(archiveDir)) {
     roots.push({ dir: path.resolve(archiveDir), prefix: '' });
@@ -176,21 +211,12 @@ export function scanPdfArchive(
   const results: PdfSourceItem[] = [];
   const seenPdfPaths = new Set<string>();
   const visitedDirs = new Set<string>();
+  const seenShortcutNames = new Set<string>();
 
   const addPdf = (targetPath: string, displayName: string, relativePath: string) => {
     const resolvedPdf = path.resolve(targetPath);
     const key = resolvedPdf.toLowerCase();
     if (seenPdfPaths.has(key)) return;
-    if (!fs.existsSync(resolvedPdf)) return;
-
-    let sizeBytes = 0;
-    try {
-      const st = fs.statSync(resolvedPdf);
-      if (!st.isFile()) return;
-      sizeBytes = st.size;
-    } catch {
-      return;
-    }
 
     seenPdfPaths.add(key);
     results.push({
@@ -199,29 +225,24 @@ export function scanPdfArchive(
       relativePath,
       fullPath: resolvedPdf,
       category: inferCategory(relativePath),
-      sizeBytes,
+      sizeBytes: 0,
     });
   };
 
-  const walk = (dir: string, virtualBase: string, depth: number) => {
+  const walk = async (dir: string, virtualBase: string, depth: number) => {
     if (depth > 6) return;
-    let realDir: string;
-    try {
-      realDir = fs.realpathSync(dir);
-    } catch {
-      realDir = path.resolve(dir);
-    }
-    const dirKey = realDir.toLowerCase();
+    const dirKey = path.resolve(dir).toLowerCase();
     if (visitedDirs.has(dirKey)) return;
     visitedDirs.add(dirKey);
 
     let entries: fs.Dirent[];
     try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
+      entries = await fs.promises.readdir(dir, { withFileTypes: true });
     } catch {
       return;
     }
 
+    const subdirs: { dir: string; rel: string }[] = [];
     for (const entry of entries) {
       if (entry.name.startsWith('.') || entry.name === '_assets' || entry.name === 'node_modules') {
         continue;
@@ -231,33 +252,43 @@ export function scanPdfArchive(
       const lowerName = entry.name.toLowerCase();
 
       if (entry.isDirectory()) {
-        walk(fullPath, relPath, depth + 1);
+        subdirs.push({ dir: fullPath, rel: relPath });
       } else if (entry.isFile() && lowerName.endsWith('.pdf')) {
         addPdf(fullPath, entry.name, relPath);
       } else if (entry.isFile() && lowerName.endsWith('.lnk') && options.resolveShortcut) {
+        // Deduplicate identical daily shortcuts (e.g. same "[RUTİN] MY Geometri 1.lnk" repeated in 160 day folders)
+        if (seenShortcutNames.has(lowerName)) continue;
+        seenShortcutNames.add(lowerName);
+
         const target = options.resolveShortcut(fullPath);
-        if (!target || !fs.existsSync(target)) continue;
-        try {
-          const st = fs.statSync(target);
-          if (st.isFile() && target.toLowerCase().endsWith('.pdf')) {
+        if (!target) continue;
+        if (target.toLowerCase().endsWith('.pdf')) {
+          if (fs.existsSync(target)) {
             const pdfName = path.basename(target);
             const relDir = path.dirname(relPath);
             const displayRel = relDir === '.' ? pdfName : path.join(relDir, pdfName);
             addPdf(target, pdfName, displayRel);
-          } else if (st.isDirectory()) {
-            const folderLabel = entry.name.replace(/\.lnk$/i, '');
-            const nextVirtual = virtualBase ? path.join(virtualBase, folderLabel) : folderLabel;
-            walk(target, nextVirtual, depth + 1);
           }
-        } catch {
-          // ignore broken shortcut target
+        } else {
+          try {
+            const st = await fs.promises.stat(target);
+            if (st.isDirectory()) {
+              const folderLabel = entry.name.replace(/\.lnk$/i, '');
+              const nextVirtual = virtualBase ? path.join(virtualBase, folderLabel) : folderLabel;
+              subdirs.push({ dir: target, rel: nextVirtual });
+            }
+          } catch {
+            // ignore broken shortcut target
+          }
         }
       }
     }
+
+    await Promise.all(subdirs.map((sub) => walk(sub.dir, sub.rel, depth + 1)));
   };
 
   for (const root of roots) {
-    walk(root.dir, root.prefix, 0);
+    await walk(root.dir, root.prefix, 0);
   }
 
   return results.sort((a, b) => a.name.localeCompare(b.name, 'tr'));

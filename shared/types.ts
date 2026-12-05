@@ -27,7 +27,11 @@ export const SUBJECT_PRESETS: Record<ExamTrack, string[]> = {
   ],
 };
 
-export type GeminiModelId = 'gemini-4-hydrogen' | 'gemini-4-neon' | 'gemini-4-argon';
+export type GeminiModelId =
+  | 'gemini-4-hydrogen'
+  | 'gemini-3.5-flash-lite'
+  | 'gemini-4-neon'
+  | 'gemini-4-argon';
 
 export interface AppConfig {
   geminiApiKey: string;
@@ -47,7 +51,8 @@ export interface PdfSourceItem {
 
 export interface PageImagePayload {
   pageNumber: number;
-  base64Png: string;
+  base64Data: string;
+  mimeType: 'image/jpeg' | 'image/png';
   width: number;
   height: number;
 }
@@ -139,10 +144,11 @@ export interface ElectronAPI {
   getConfig: () => Promise<AppConfig>;
   saveConfig: (config: Partial<AppConfig>) => Promise<AppConfig>;
   testGeminiConnection: (apiKey: string, model: GeminiModelId) => Promise<{ ok: boolean; message: string }>;
-  scanPdfArchive: () => Promise<PdfSourceItem[]>;
+  scanPdfArchive: (forceRefresh?: boolean) => Promise<PdfSourceItem[]>;
   pickPdfFile: () => Promise<{ fullPath: string; name: string } | null>;
   pickFolder: (title: string) => Promise<string | null>;
-  readPdfBytes: (fullPath: string) => Promise<Uint8Array>;
+  getPdfSize: (fullPath: string) => Promise<number>;
+  readPdfRange: (fullPath: string, offset: number, length: number) => Promise<Uint8Array>;
   distillPages: (req: DistillRequest) => Promise<DistilledContent>;
   saveNote: (payload: SaveNotePayload) => Promise<SavedNote>;
   listNotes: () => Promise<SavedNote[]>;
