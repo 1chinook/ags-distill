@@ -7,6 +7,45 @@ import type {
   TokenUsage,
 } from '../shared/types';
 
+/**
+ * Electron's Node 20 undici throws `TypeError: unusable` when @google/genai's
+ * internal retry/timeout clones a Request with a ReadableStream body.
+ * Materializing the Request body into a fresh Uint8Array avoids the undici bug completely.
+ */
+const safeFetch: typeof fetch = async (input, init) => {
+  if (input instanceof Request) {
+    const method = (init?.method ?? input.method ?? 'GET').toUpperCase();
+    const headers = new Headers(input.headers);
+    if (init?.headers) {
+      new Headers(init.headers).forEach((v, k) => headers.set(k, v));
+    }
+    let body: BodyInit | undefined = init?.body ?? undefined;
+    if (body === undefined && method !== 'GET' && method !== 'HEAD') {
+      const ab = await input.arrayBuffer();
+      if (ab.byteLength > 0) {
+        body = new Uint8Array(ab);
+      }
+    }
+    return globalThis.fetch(input.url, {
+      method,
+      headers,
+      body,
+      signal: init?.signal ?? input.signal,
+    });
+  }
+  return globalThis.fetch(input, init);
+};
+
+function createGenAIClient(apiKey: string): GoogleGenAI {
+  return new GoogleGenAI({
+    apiKey: apiKey.trim(),
+    httpOptions: {
+      fetch: safeFetch,
+      timeout: 120_000,
+    },
+  });
+}
+
 const DISTILL_JSON_SCHEMA = {
   type: 'object',
   required: [
@@ -160,7 +199,7 @@ export async function distillPagesWithGemini(
     throw new Error('Damıtılacak sayfa görseli bulunamadı.');
   }
 
-  const ai = new GoogleGenAI({ apiKey: apiKey.trim() });
+  const ai = createGenAIClient(apiKey);
   const isDetailed = req.qualityMode === 'detailed';
   const imageResolution = isDetailed ? 'medium' : 'low';
   const thinkingLevel = isDetailed ? 'medium' : 'low';
@@ -204,7 +243,7 @@ export async function distillPagesWithGemini(
     });
   }
 
-  const interaction = await ai.interactions.create({
+  const requestBody = {
     model,
     store: false,
     system_instruction: buildSystemInstruction(req),
@@ -213,16 +252,42 @@ export async function distillPagesWithGemini(
     },
     input: [
       {
-        type: 'user_input',
+        type: 'user_input' as const,
         content: contentParts,
       },
     ],
     response_format: {
-      type: 'text',
-      mime_type: 'application/json',
+      type: 'text' as const,
+      mime_type: 'application/json' as const,
       schema: DISTILL_JSON_SCHEMA,
     },
-  });
+  };
+
+  let interaction;
+  let lastErr: unknown;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      interaction = await ai.interactions.create(requestBody);
+      break;
+    } catch (err) {
+      lastErr = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      const isTransient =
+        msg.includes('unusable') ||
+        msg.includes('ECONNRESET') ||
+        msg.includes('503') ||
+        msg.includes('429') ||
+        msg.includes('timeout');
+      if (attempt < 2 && isTransient) {
+        await new Promise((r) => setTimeout(r, 1500));
+        continue;
+      }
+      throw err;
+    }
+  }
+  if (!interaction) {
+    throw lastErr instanceof Error ? lastErr : new Error('Gemini isteği başarısız oldu.');
+  }
 
   const rawText = interaction.output_text;
   if (!rawText) {
@@ -272,7 +337,7 @@ export async function testGeminiConnection(
     return { ok: false, message: 'API anahtarı boş olamaz.' };
   }
   try {
-    const ai = new GoogleGenAI({ apiKey: apiKey.trim() });
+    const ai = createGenAIClient(apiKey);
     const interaction = await ai.interactions.create({
       model,
       input: 'Sadece "BAĞLANTI_OK" yaz.',
