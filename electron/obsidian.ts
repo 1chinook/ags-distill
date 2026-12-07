@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import type { SavedNote } from '../shared/types';
 
-export function slugifyTr(input: string): string {
+function slugifyTr(input: string): string {
   const map: Record<string, string> = {
     ç: 'c',
     Ç: 'c',
@@ -76,7 +76,7 @@ function formatDateTr(iso: string): string {
   return iso.slice(0, 10);
 }
 
-export function buildObsidianMarkdown(note: SavedNote): string {
+function buildObsidianMarkdown(note: SavedNote): string {
   const { content } = note;
   const tagExam = slugifyTr(note.examTrack);
   const tagSubject = slugifyTr(note.subject);

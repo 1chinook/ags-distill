@@ -8,7 +8,7 @@ import { SettingsView } from './components/SettingsView';
 
 type Tab = 'distill' | 'library' | 'review' | 'settings';
 
-export function App() {
+function App() {
   const [tab, setTab] = useState<Tab>('distill');
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [notes, setNotes] = useState<SavedNote[]>([]);

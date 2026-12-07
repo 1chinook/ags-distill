@@ -47,9 +47,10 @@ export const NoteView: React.FC<NoteViewProps> = ({
 
   useEffect(() => {
     let active = true;
+    setLoadedAssets({});
     const loadMissing = async () => {
       for (const q of content.exemplarQuestions) {
-        if (!q.croppedImageDataUrl && q.assetFileName && !loadedAssets[q.assetFileName]) {
+        if (!q.croppedImageDataUrl && q.assetFileName) {
           const dataUrl = await window.agsApi.readAssetDataUrl(q.assetFileName);
           if (active && dataUrl) {
             setLoadedAssets((prev) => ({ ...prev, [q.assetFileName!]: dataUrl }));

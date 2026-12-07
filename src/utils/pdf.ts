@@ -88,31 +88,37 @@ export async function renderPdfPagesCompact(
   for (const pageNum of pageNumbers) {
     if (pageNum < 1 || pageNum > pdf.numPages) continue;
     const page = await pdf.getPage(pageNum);
-    const baseViewport = page.getViewport({ scale: 1 });
-    const scale = Math.min(1.6, maxWidth / Math.max(1, baseViewport.width));
-    const viewport = page.getViewport({ scale });
-
     const canvas = document.createElement('canvas');
-    canvas.width = Math.ceil(viewport.width);
-    canvas.height = Math.ceil(viewport.height);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) continue;
+    try {
+      const baseViewport = page.getViewport({ scale: 1 });
+      const scale = Math.min(1.6, maxWidth / Math.max(1, baseViewport.width));
+      const viewport = page.getViewport({ scale });
 
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) continue;
 
-    await page.render({ canvasContext: ctx, viewport }).promise;
-    const dataUrl = canvas.toDataURL('image/jpeg', jpegQuality);
-    const base64Data = dataUrl.replace(/^data:image\/jpeg;base64,/, '');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    rendered.push({
-      pageNumber: pageNum,
-      dataUrl,
-      base64Data,
-      mimeType: 'image/jpeg',
-      width: canvas.width,
-      height: canvas.height,
-    });
+      await page.render({ canvasContext: ctx, viewport }).promise;
+      const dataUrl = canvas.toDataURL('image/jpeg', jpegQuality);
+      const base64Data = dataUrl.replace(/^data:image\/jpeg;base64,/, '');
+
+      rendered.push({
+        pageNumber: pageNum,
+        dataUrl,
+        base64Data,
+        mimeType: 'image/jpeg',
+        width: canvas.width,
+        height: canvas.height,
+      });
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
+      page.cleanup();
+    }
   }
 
   return rendered;
@@ -140,34 +146,42 @@ export async function renderAndCropPageRegion(
   }
 
   const page = await pdf.getPage(pageNumber);
-  const baseViewport = page.getViewport({ scale: 1 });
-  const scale = Math.min(2.2, 1800 / Math.max(1, baseViewport.width));
-  const viewport = page.getViewport({ scale });
-
   const fullCanvas = document.createElement('canvas');
-  fullCanvas.width = Math.ceil(viewport.width);
-  fullCanvas.height = Math.ceil(viewport.height);
-  const fullCtx = fullCanvas.getContext('2d');
-  if (!fullCtx) return undefined;
-
-  fullCtx.fillStyle = '#ffffff';
-  fullCtx.fillRect(0, 0, fullCanvas.width, fullCanvas.height);
-  await page.render({ canvasContext: fullCtx, viewport }).promise;
-
-  const sx = Math.floor((xmin / 1000) * fullCanvas.width);
-  const sy = Math.floor((ymin / 1000) * fullCanvas.height);
-  const sw = Math.max(1, Math.ceil(((xmax - xmin) / 1000) * fullCanvas.width));
-  const sh = Math.max(1, Math.ceil(((ymax - ymin) / 1000) * fullCanvas.height));
-
   const cropCanvas = document.createElement('canvas');
-  cropCanvas.width = sw;
-  cropCanvas.height = sh;
-  const cropCtx = cropCanvas.getContext('2d');
-  if (!cropCtx) return undefined;
+  try {
+    const baseViewport = page.getViewport({ scale: 1 });
+    const scale = Math.min(2.2, 1800 / Math.max(1, baseViewport.width));
+    const viewport = page.getViewport({ scale });
 
-  cropCtx.fillStyle = '#ffffff';
-  cropCtx.fillRect(0, 0, sw, sh);
-  cropCtx.drawImage(fullCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+    fullCanvas.width = Math.ceil(viewport.width);
+    fullCanvas.height = Math.ceil(viewport.height);
+    const fullCtx = fullCanvas.getContext('2d');
+    if (!fullCtx) return undefined;
 
-  return cropCanvas.toDataURL('image/png');
+    fullCtx.fillStyle = '#ffffff';
+    fullCtx.fillRect(0, 0, fullCanvas.width, fullCanvas.height);
+    await page.render({ canvasContext: fullCtx, viewport }).promise;
+
+    const sx = Math.floor((xmin / 1000) * fullCanvas.width);
+    const sy = Math.floor((ymin / 1000) * fullCanvas.height);
+    const sw = Math.max(1, Math.ceil(((xmax - xmin) / 1000) * fullCanvas.width));
+    const sh = Math.max(1, Math.ceil(((ymax - ymin) / 1000) * fullCanvas.height));
+
+    cropCanvas.width = sw;
+    cropCanvas.height = sh;
+    const cropCtx = cropCanvas.getContext('2d');
+    if (!cropCtx) return undefined;
+
+    cropCtx.fillStyle = '#ffffff';
+    cropCtx.fillRect(0, 0, sw, sh);
+    cropCtx.drawImage(fullCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+
+    return cropCanvas.toDataURL('image/png');
+  } finally {
+    fullCanvas.width = 0;
+    fullCanvas.height = 0;
+    cropCanvas.width = 0;
+    cropCanvas.height = 0;
+    page.cleanup();
+  }
 }

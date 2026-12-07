@@ -159,6 +159,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ notes, onDeleteNote })
             </div>
             <div className="flex-1 overflow-y-auto p-5">
               <NoteView
+                key={activeNote.id}
                 examTrack={activeNote.examTrack}
                 subject={activeNote.subject}
                 topic={activeNote.topic}

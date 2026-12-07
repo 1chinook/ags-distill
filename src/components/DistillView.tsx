@@ -86,9 +86,16 @@ export const DistillView: React.FC<DistillViewProps> = ({
     return () => window.clearInterval(timer);
   }, [distilling]);
 
+  const mountedRef = useRef(true);
+  const openReqIdRef = useRef(0);
+
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
+      openReqIdRef.current += 1;
       pdfDocRef.current?.destroy().catch(() => {});
+      pdfDocRef.current = null;
     };
   }, []);
 
@@ -121,6 +128,7 @@ export const DistillView: React.FC<DistillViewProps> = ({
   }, [archive, searchQuery, filterTrack]);
 
   const selectPdfSource = async (fullPath: string, name: string, category?: ExamTrack) => {
+    const reqId = ++openReqIdRef.current;
     setErrorMsg(null);
     setDistilled(null);
     setSavedResult(null);
@@ -139,18 +147,26 @@ export const DistillView: React.FC<DistillViewProps> = ({
 
     try {
       if (pdfDocRef.current) {
-        await pdfDocRef.current.destroy().catch(() => {});
+        const oldDoc = pdfDocRef.current;
         pdfDocRef.current = null;
+        await oldDoc.destroy().catch(() => {});
       }
       const doc = await openPdfDocument(fullPath);
+      if (!mountedRef.current || openReqIdRef.current !== reqId) {
+        await doc.destroy().catch(() => {});
+        return;
+      }
       pdfDocRef.current = doc;
       setTotalPages(doc.numPages);
     } catch (err) {
+      if (!mountedRef.current || openReqIdRef.current !== reqId) return;
       pdfDocRef.current = null;
       setTotalPages(0);
       setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
-      setOpeningPdf(false);
+      if (mountedRef.current && openReqIdRef.current === reqId) {
+        setOpeningPdf(false);
+      }
     }
   };
 

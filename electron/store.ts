@@ -11,7 +11,7 @@ import type {
   UsageStats,
 } from '../shared/types';
 
-export const DEFAULT_CONFIG: AppConfig = {
+const DEFAULT_CONFIG: AppConfig = {
   geminiApiKey: process.env.GEMINI_API_KEY || '',
   model: 'gemini-4-hydrogen',
   archiveDir: 'C:\\Users\\fikri\\OneDrive\\Desktop\\AGS',
@@ -230,7 +230,7 @@ function inferCategory(relativePath: string): ExamTrack {
   return 'AGS';
 }
 
-export interface ScanArchiveOptions {
+interface ScanArchiveOptions {
   extraDirs?: string[];
   resolveShortcut?: (lnkPath: string) => string | null;
 }
